@@ -151,6 +151,22 @@ const SettingsUI = {
       </section>`;
   },
 
+  async openAiSetup(onBack) {
+    await App.showTab('settings');
+    const section = this.container.querySelector('#setting-ai-provider')?.closest('details');
+    if (!section || App.tab !== 'settings') return;
+    section.open = true;
+    const actions = document.createElement('div');
+    actions.className = 'detail-actions';
+    actions.innerHTML = `<button type="button" class="btn-primary" data-return-upgrade>
+      Back to Sentence upgrade ${icon('arrow-right', 16)}
+    </button>`;
+    actions.querySelector('button').onclick = onBack;
+    section.append(actions);
+    section.querySelector('summary').focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'start' });
+  },
+
   _aiSectionHtml(settings) {
     if (typeof AI === 'undefined') return '';
     const providers = Object.values(AI.PROVIDERS);
@@ -158,7 +174,7 @@ const SettingsUI = {
     return `
       <details class="card detail-card" ${settings.aiEnabled ? 'open' : ''}>
         <summary>${icon('sparkles')} AI writing feedback ${icon('chevron-right', 17)}</summary>
-        <p>Get feedback on your own sentences at the end of vocabulary sessions. This sends your sentence and the task to the selected provider. Requests and key tests may incur charges.</p>
+        <p>With AI on, your provider receives your sentence and task when you tap “Get AI feedback” in Sentence upgrade or submit a writing task at the end of a session. Requests and key tests may incur charges.</p>
         ${this._switch('ai-enabled', 'Use AI feedback', settings.aiEnabled)}
         <label class="preference-row">Provider
           <select id="setting-ai-provider">

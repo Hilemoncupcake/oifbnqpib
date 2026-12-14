@@ -83,6 +83,29 @@
   margin: 8px 0 16px;
 }
 .upgrade textarea:read-only, .upgrade textarea:has(+ .hidden) { margin-bottom: 0; }
+.upgrade-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  scroll-margin-top: 20px;
+}
+.upgrade-actions .hidden + .btn-secondary { grid-column: 1 / -1; }
+.upgrade-actions .btn-secondary:disabled { opacity: .6; }
+.upgrade .upgrade-info {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 13px;
+  text-wrap: pretty;
+}
+.upgrade-ai { overflow-wrap: anywhere; scroll-margin-top: 20px; }
+.upgrade-ai:focus { outline: none; }
+.upgrade-ai > .upgrade-label { line-height: 1.4; }
+.upgrade-ai h2, .upgrade-ai p:not(:empty) { margin-top: 8px; }
+.upgrade-ai .upgrade-comment { color: var(--text-primary); font-size: 16px; }
+.upgrade-ai .upgrade-register { font-size: 14px; }
+.upgrade-ai .upgrade-example { margin-top: 16px; background: var(--accent-light); }
+.upgrade-ai .upgrade-example .upgrade-label { color: var(--accent-dark); }
+.upgrade-ai .upgrade-example blockquote { margin-bottom: 0; }
 .upgrade-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; scroll-margin-top: 20px; }
 .upgrade h2 { font-size: clamp(18px, 2.3vw, 21px); letter-spacing: -.025em; }
 .upgrade-notes h2:focus { outline: none; }
@@ -120,12 +143,22 @@
 .upgrade .upgrade-warning:not(:empty) { color: var(--red); font-weight: 620; margin-top: 12px; }
 .upgrade-done { font-weight: 700; margin-bottom: 14px; }
 @media (max-width: 520px) {
+  .upgrade { gap: 12px; }
+  .upgrade textarea { height: 105px; min-height: 105px; margin-bottom: 12px; }
+  .upgrade-source, .upgrade-editor { padding-block: 15px; }
+  .upgrade-source blockquote { margin-block: 8px; }
+  .upgrade-actions { gap: 8px; }
+  .upgrade-actions button { padding: 12px 4px; min-height: 46px; gap: 5px; font-size: 14px; }
+  .upgrade-actions button svg { width: 16px; height: 16px; }
   .upgrade-bar select { padding-inline: 8px; }
   .upgrade-bank { gap: 6px; }
   .upgrade-bank button { font-size: 13px; padding: 8px 10px; }
   .upgrade dl > div { grid-template-columns: 1fr; gap: 4px; }
   .upgrade-ratings { gap: 6px; }
   .upgrade-ratings button { font-size: 13px; }
+}
+@media (max-width: 365px) {
+  .upgrade-actions button svg { display: none; }
 }
 @media (max-width: 385px) {
   .upgrade-ratings { grid-template-columns: 1fr; }

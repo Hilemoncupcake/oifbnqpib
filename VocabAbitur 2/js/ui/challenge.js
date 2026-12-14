@@ -231,6 +231,41 @@ const ChallengeUI = {
     ];
   },
 
+  async _reviewWithAI(slot, task, text, topic) {
+    const provider = AI.provider().label;
+    slot.classList.remove('hidden');
+    slot.innerHTML = `<div class="upgrade-label"><span class="ai-spinner"></span> Getting feedback from ${provider}…</div>`;
+    slot.focus({ preventScroll: true });
+    slot.scrollIntoView({ block: 'start' });
+    let result;
+    try {
+      result = await AI.evaluateUpgrade(task, text, topic);
+    } catch {
+      result = null;
+    }
+    // Editing, changing tasks or leaving this view invalidates the old review.
+    if (!slot.isConnected) return;
+    if (!result?.comment?.trim()) {
+      slot.innerHTML = `<h2>AI feedback unavailable</h2><p class="upgrade-warning"></p>
+        <p>You can still use the offline suggestions and save your sentence.</p>`;
+      slot.querySelector('.upgrade-warning').textContent = result?.error || 'Please try again later.';
+      return;
+    }
+    const verdict = { good: 'Strong rewrite', ok: 'Room to improve', off: 'Revisit the task' }[result.verdict];
+    slot.innerHTML = `
+      <div class="upgrade-label">${icon('sparkles', 17)} AI feedback · ${provider}</div>
+      <h2>${verdict}</h2>
+      <p class="upgrade-comment"></p>
+      <p class="upgrade-register"></p>
+      ${result.betterVersion ? `<div class="upgrade-example">
+        <span class="upgrade-label">Suggested revision</span><blockquote></blockquote>
+      </div>` : ''}`;
+    slot.querySelector('.upgrade-comment').textContent = result.comment;
+    if (result.registerFit) slot.querySelector('.upgrade-register').textContent = 'Register · ' + result.registerFit;
+    if (result.betterVersion) slot.querySelector('blockquote').textContent = result.betterVersion;
+    return true;
+  },
+
   async render(root, unit) {
     const [words, writings] = await Promise.all([DB.getAll('words'), DB.getAll('writings')]);
     const bank = new Map(words.filter(w => !w.custom).map(w => [w.term, w]));
@@ -269,7 +304,11 @@ const ChallengeUI = {
               <form>
                 <div class="upgrade-row"><label for="upgrade-input">Your rewrite</label><small></small></div>
                 <textarea id="upgrade-input" lang="en" rows="4" maxlength="600" placeholder="Rewrite the idea in one sentence…" required></textarea>
-                <button class="btn-primary" type="submit">${icon('sparkles',18)} Review sentence</button>
+                <div class="upgrade-actions">
+                  <button class="btn-primary" type="submit">${icon('eye',18)} Review offline</button>
+                  <button class="btn-secondary" type="button" data-upgrade-ai>${icon('sparkles',18)} <span></span></button>
+                  <p class="upgrade-info"></p>
+                </div>
               </form>
             </div>
           </div>
@@ -280,12 +319,28 @@ const ChallengeUI = {
       const select = get('select');
       const input = get('textarea');
       const submit = get('[type="submit"]');
+      const actions = get('.upgrade-actions');
+      const aiButton = get('[data-upgrade-ai]');
+      const info = get('.upgrade-info');
       const review = get('.upgrade-review');
+      const aiReady = () => typeof AI !== 'undefined' && AI.isEnabled();
+      const updateAiButton = () => {
+        const enabled = aiReady();
+        aiButton.disabled = enabled && submit.disabled;
+        aiButton.querySelector('span').textContent = enabled ? 'Get AI feedback' : 'Set up AI';
+        info.textContent = enabled
+          ? `AI sends your sentence and task to ${AI.provider().label}. Charges may apply.`
+          : 'Connect Gemini or Claude in Settings. You can return to this draft.';
+      };
+      updateAiButton();
       const edit = () => {
         drafts.set(title, input.value);
         const count = (input.value.match(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu) || []).length;
         get('small').textContent = count + (count === 1 ? ' word' : ' words');
         submit.disabled = !/\p{L}/u.test(input.value);
+        if (submit.classList.contains('hidden')) updateAiButton();
+        aiButton.disabled = aiReady() && submit.disabled;
+        actions.classList.remove('hidden');
         submit.classList.remove('hidden');
         review.classList.add('hidden');
         review.replaceChildren();
@@ -308,9 +363,7 @@ const ChallengeUI = {
         };
       });
 
-      get('form').onsubmit = event => {
-        event.preventDefault();
-        if (submit.disabled || submit.classList.contains('hidden')) return;
+      const reviewSentence = () => {
         const text = input.value.trim();
         const matches = targets.filter(w => WriteCheck.check(text, w).present);
         const copied = WriteCheck._similarity(text, task.plain) > .85 || WriteCheck._similarity(text, task.model) > .85;
@@ -318,6 +371,7 @@ const ChallengeUI = {
         submit.classList.add('hidden');
         review.classList.remove('hidden');
         review.innerHTML = `
+          <section class="card upgrade-ai hidden" role="status" tabindex="-1"></section>
           <section class="card upgrade-notes">
             <div class="upgrade-row"><h2 tabindex="-1">Editing suggestions</h2>
             <button type="button" class="btn-text" data-retry>${icon('repeat',15)} Revise</button></div>
@@ -343,8 +397,6 @@ const ChallengeUI = {
               </div>
               <div class="upgrade-warning" role="alert"></div>`}
           </section>`;
-        review.querySelector('h2').focus({ preventScroll: true });
-        review.scrollIntoView({ block: 'start' });
         review.querySelectorAll('[data-retry]').forEach(b => {
           b.onclick = () => { edit(); input.focus(); input.scrollIntoView({ block: 'center' }); };
         });
@@ -365,6 +417,7 @@ const ChallengeUI = {
             submitted.add(title);
             drafts.delete(title);
             input.readOnly = true;
+            actions.classList.add('hidden');
             review.querySelector('[data-retry]').remove();
             nav.querySelector('[aria-pressed=true]').innerHTML = (j + 1) + icon('check',14);
             save.innerHTML = `<p class="upgrade-done">${icon('check',18)} Saved to My writing</p>
@@ -377,6 +430,35 @@ const ChallengeUI = {
             save.querySelector('button').focus();
           };
         });
+      };
+      get('form').onsubmit = event => {
+        event.preventDefault();
+        if (submit.disabled || submit.classList.contains('hidden')) return;
+        reviewSentence();
+        review.querySelector('h2').focus({ preventScroll: true });
+        actions.scrollIntoView({ block: 'start' });
+      };
+      aiButton.onclick = async () => {
+        if (actions.classList.contains('hidden') || input.readOnly) return;
+        if (!aiReady()) {
+          return SettingsUI.openAiSetup(() => {
+            // Reveal the original exercise, keeping the draft and any local review.
+            App.reveal('exam');
+            updateAiButton();
+            actions.scrollIntoView({ block: 'center' });
+            (aiButton.disabled ? input : aiButton).focus({ preventScroll: true });
+          });
+        }
+        if (submit.disabled) return;
+        if (review.classList.contains('hidden')) reviewSentence();
+        const slot = get('.upgrade-ai');
+        actions.classList.add('hidden');
+        const success = await this._reviewWithAI(slot, task, input.value.trim(), COURSE[i].title);
+        if (!success && slot.isConnected && !input.readOnly) {
+          actions.classList.remove('hidden');
+          aiButton.querySelector('span').textContent = 'Retry AI feedback';
+          actions.scrollIntoView({ block: 'start' });
+        }
       };
     };
     show(initial);
