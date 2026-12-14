@@ -158,7 +158,7 @@ const SettingsUI = {
     return `
       <details class="card detail-card" ${settings.aiEnabled ? 'open' : ''}>
         <summary>${icon('sparkles')} AI writing feedback ${icon('chevron-right', 17)}</summary>
-        <p>Optional feedback on vocabulary, phrasing and register. When enabled, your sentences and the task are sent to the selected provider. Requests and key tests may incur charges.</p>
+        <p>Get feedback on your own sentences at the end of vocabulary sessions. This sends your sentence and the task to the selected provider. Requests and key tests may incur charges.</p>
         ${this._switch('ai-enabled', 'Use AI feedback', settings.aiEnabled)}
         <label class="preference-row">Provider
           <select id="setting-ai-provider">
@@ -167,6 +167,7 @@ const SettingsUI = {
         </label>
         <label for="setting-ai-key">API key</label>
         <p id="ai-key-hint"></p>
+        <p id="ai-key-link" hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Manage keys in Google AI Studio</a></p>
         <input type="password" id="setting-ai-key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <div class="detail-actions">
           <button class="btn-secondary" id="ai-key-save">Save key</button>
@@ -251,6 +252,7 @@ const SettingsUI = {
       const selected = AI.PROVIDERS[provider.value];
       const saved = !!data[keyField()];
       get('ai-key-hint').textContent = selected.keyHint;
+      get('ai-key-link').hidden = selected.id !== 'gemini';
       input.value = '';
       input.placeholder = saved ? 'Saved on this device' : selected.keyPlaceholder;
       save.textContent = saved ? 'Replace key' : 'Save key';
@@ -265,7 +267,7 @@ const SettingsUI = {
     refresh(settings);
     provider.addEventListener('change', async () => {
       input.value = '';
-      refresh(await persist({ aiProvider: provider.value }));
+      refresh(await persist({ aiProvider: provider.value, aiModel: null }));
     });
     enabled.addEventListener('change', async () => {
       const data = await persist({ aiEnabled: enabled.checked });
@@ -273,9 +275,10 @@ const SettingsUI = {
     });
     save.addEventListener('click', async () => {
       const key = input.value.trim();
-      if (!key) return message('Enter an API key first.', true);
+      const issue = AI.keyIssue(provider.value, key);
+      if (issue) return message(issue, true);
       refresh(await persist({ [keyField()]: key }));
-      message('Key saved on this device.');
+      message(enabled.checked ? 'Key saved on this device.' : 'Key saved. Turn on “Use AI feedback” for sentence practice.');
     });
     remove.addEventListener('click', async () => {
       if (!await Components.confirmSheet({
@@ -287,16 +290,23 @@ const SettingsUI = {
       message('Key removed.');
     });
     test.addEventListener('click', async () => {
-      const data = await DB.getSettings();
-      const key = input.value.trim() || data[keyField()];
-      if (!key) return message('Enter a key to test it.', true);
-      message('Testing key…');
-      test.disabled = provider.disabled = true;
+      const controls = [input, test, provider, save, remove, enabled];
+      controls.forEach(control => { control.disabled = true; });
       try {
+        const data = await DB.getSettings();
+        const entered = input.value.trim();
+        const key = entered || data[keyField()];
+        if (!key) return message('Enter a key to test it.', true);
+        message('Testing key…');
         const result = await AI.test(provider.value, key, data.aiModel);
-        message(result.ok ? 'Key works.' : 'Key test failed. Check your key and connection.', !result.ok);
+        if (!result.ok) return message(result.error, true);
+        const next = entered && entered !== data[keyField()] ? ' Select “' + save.textContent + '” to keep it.'
+          : enabled.checked ? ' Feedback is on.' : ' Turn on “Use AI feedback” for sentence practice.';
+        message('Key works.' + next);
+      } catch {
+        message('Could not complete the key test. Reload the app and try again.', true);
       } finally {
-        test.disabled = provider.disabled = false;
+        controls.forEach(control => { control.disabled = false; });
       }
     });
   },

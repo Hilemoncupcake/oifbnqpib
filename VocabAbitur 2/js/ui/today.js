@@ -474,8 +474,7 @@ const TodayUI = {
     }, { once: true });
   },
 
-  // Populate the AI feedback slot in the background. Any failure (no key, no
-  // network, timeout, bad response) just removes the slot silently.
+  // Keep the model answer and self-rating available during network requests.
   async _runAiFeedback(question, text) {
     const slot = document.getElementById('ai-feedback');
     if (!slot) return;
@@ -487,9 +486,9 @@ const TodayUI = {
     // The slot may be gone if the user already rated and moved on.
     const el = document.getElementById('ai-feedback');
     if (el !== slot) return;
-    if (!result) {
+    if (!result || result.error) {
       el.className = 'ai-feedback unavailable';
-      el.textContent = 'AI feedback unavailable.';
+      el.textContent = result?.error || 'AI feedback unavailable.';
       return;
     }
 

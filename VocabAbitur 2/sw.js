@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocababitur-v19';
+const CACHE_NAME = 'vocababitur-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -57,7 +57,8 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(ASSETS))
+      // Revalidate the scripts even if the previous release is still in the HTTP cache.
+      .then(cache => cache.addAll(ASSETS.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });

@@ -1,15 +1,6 @@
-// Optional AI feedback on written sentences (Phase 10).
-//
-// This is the ONE part of the app that costs money per use, so it is OFF by
-// default and the app stays fully usable without it, forever. It is also the
-// only networked module besides backup — every failure path here falls back
-// silently to the offline Phase 5 flow (model answer + self-rating).
-//
-// Provider-agnostic on purpose. Claude (Anthropic) and Gemini (Google) — and
-// any future API — share ONE interface via the PROVIDERS registry below.
-// Switching providers is a single change in Settings; nothing else moves.
+// Optional, user-initiated sentence feedback. Self-rating remains available offline.
 const AI = {
-  TIMEOUT_MS: 8000,   // brief says fail after 8s
+  TIMEOUT_MS: 20000,
   settings: null,
 
   // --- Provider registry -------------------------------------------------
@@ -52,10 +43,26 @@ const AI = {
     gemini: {
       id: 'gemini',
       label: 'Gemini (Google)',
-      defaultModel: 'gemini-2.0-flash',   // small + cheap (free tier available)
-      keyPlaceholder: 'AIza… paste key',
-      keyHint: 'Create a key at aistudio.google.com/apikey. The Flash model has a free tier.',
-      buildRequest(prompt, key, model) {
+      defaultModel: 'gemini-3.5-flash-lite',
+      keyPlaceholder: 'Paste your Google AI Studio key',
+      keyHint: 'Gemini 3.5 Flash-Lite · Use a dedicated Gemini API key from Google AI Studio.',
+      buildRequest(prompt, key, model, testing = false) {
+        // The connection test asks for plain text. Only feedback is a JSON object.
+        const generationConfig = testing ? { maxOutputTokens: 64 } : {
+          maxOutputTokens: 1024,
+          responseMimeType: 'application/json',
+          responseJsonSchema: {
+            type: 'object',
+            properties: {
+              verdict: { type: 'string', enum: ['good', 'ok', 'off'] },
+              idiomatic: { type: 'boolean' },
+              registerFit: { type: 'string' },
+              comment: { type: 'string' },
+              betterVersion: { type: 'string' }
+            },
+            required: ['verdict', 'idiomatic', 'registerFit', 'comment', 'betterVersion']
+          }
+        };
         return {
           // Model goes in the path; the key goes in a header, never the URL query.
           url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -67,15 +74,15 @@ const AI = {
             },
             body: JSON.stringify({
               contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              generationConfig: { maxOutputTokens: 400, responseMimeType: 'application/json' }
+              generationConfig
             })
           }
         };
       },
       extractText(data) {
-        const c = data && data.candidates && data.candidates[0];
-        const parts = c && c.content && c.content.parts;
-        return parts && parts[0] && parts[0].text;
+        const parts = data?.candidates?.[0]?.content?.parts;
+        if (!Array.isArray(parts)) return '';
+        return parts.filter(p => !p?.thought && typeof p?.text === 'string').map(p => p.text).join('');
       }
     }
   },
@@ -92,6 +99,26 @@ const AI = {
   keyFor(providerId) {
     if (!this.settings) return null;
     return providerId === 'gemini' ? this.settings.geminiApiKey : this.settings.anthropicApiKey;
+  },
+
+  modelFor(provider, override) {
+    // Older backups may contain an obsolete model or one for the other provider.
+    if (typeof override !== 'string' || !/^[a-zA-Z0-9._-]+$/.test(override)) return provider.defaultModel;
+    if (provider.id === 'gemini') {
+      return /^gemini-/.test(override) && !/^gemini-(1\.|2\.0-)/.test(override) ? override : provider.defaultModel;
+    }
+    return override.startsWith('claude-') ? override : provider.defaultModel;
+  },
+
+  keyIssue(providerId, key) {
+    if (!key?.trim()) return 'Enter an API key first.';
+    if (/^(github_pat_|gh[pousr]_|Bearer |https?:\/\/)/i.test(key) ||
+        (providerId === 'gemini' && /^sk-/i.test(key)) ||
+        (providerId === 'anthropic' && /^(AIza|AQ\.)/.test(key))) {
+      return 'This looks like a different credential. Check the provider and paste only its API key.';
+    }
+    if (/[^\x21-\x7e]|["'<>]/.test(key.trim())) return 'Check the key for spaces, quotes or extra characters.';
+    return '';
   },
 
   // Enabled only when the toggle is on AND the chosen provider has a key.
@@ -114,32 +141,77 @@ const AI = {
     ].join('\n');
   },
 
-  // Returns the structured feedback, or null on ANY failure — no key, no
-  // network, timeout, error status, unparseable response. Never throws.
+  // Only short, locally written diagnostics reach the UI. Raw HTTP errors
+  // can include sensitive details and are never displayed or persisted.
+  _httpIssue(provider, status, data) {
+    const error = data?.error;
+    const details = Array.isArray(error?.details) ? error.details : [];
+    const reason = [error?.status, error?.message, ...details.map(d => d?.reason)].join(' ');
+    const gemini = provider.id === 'gemini';
+    const where = gemini ? 'Google AI Studio' : 'the Anthropic console';
+    let message;
+    if (/leaked|reported as compromised/i.test(reason)) {
+      message = 'The provider blocked an exposed key. Revoke it and create a replacement in ' + where + '.';
+    } else if (/unrestricted|standard key|authorization key/i.test(reason) && gemini) {
+      message = 'Google requires a restricted key. Use a new Gemini API key from Google AI Studio.';
+    } else if (/API_KEY_HTTP_REFERRER_BLOCKED|refer+er|referrer/i.test(reason)) {
+      message = 'This website is blocked by the key restrictions. Check the allowed website in your Google Cloud project.';
+    } else if (/API_KEY_SERVICE_BLOCKED|SERVICE_DISABLED|API has not been used/i.test(reason) && gemini) {
+      message = 'Check that the Generative Language API is enabled and allowed for this key in Google Cloud.';
+    } else if (/user location|unsupported country|location is not supported/i.test(reason)) {
+      message = 'This service is unavailable in your region.';
+    } else if (status === 401 || /API_KEY_(INVALID|EXPIRED|NOT_FOUND)|api key (not valid|expired)|invalid api key/i.test(reason)) {
+      message = 'The provider rejected the key. Check it in ' + where + ' and replace it if necessary.';
+    } else if (status === 429 || /RESOURCE_EXHAUSTED/i.test(reason)) {
+      message = 'Rate limit or quota reached. Check usage in ' + where + ' and try again later.';
+    } else if (/billing|credit balance|FAILED_PRECONDITION/i.test(reason)) {
+      message = 'Check account eligibility and billing settings in ' + where + '.';
+    } else if (status === 403) {
+      message = 'Access denied. Check the project and API key permissions in ' + where + '.';
+    } else if (status === 404) {
+      message = 'The selected model is unavailable for this project. Check for an app update.';
+    } else if (status >= 500) {
+      message = 'The provider is temporarily unavailable. Try again later.';
+    } else {
+      message = 'The provider could not process the request. Check the model and project settings.';
+    }
+    return message + ' (HTTP ' + status + ')';
+  },
+
   async evaluateSentence(word, text, topic) {
     if (!this.isEnabled()) return null;
     const provider = this.provider();
     const key = this.keyFor(provider.id);
-    const model = (this.settings && this.settings.aiModel) || provider.defaultModel;
-    try {
-      const raw = await this._call(provider, this._prompt(word, text, topic), key, model);
-      return this._parse(raw);
-    } catch (e) {
-      return null;
-    }
+    const model = this.modelFor(provider, this.settings.aiModel);
+    const response = await this._call(provider, this._prompt(word, text, topic), key, model);
+    if (!response.ok) return response;
+    return this._parse(response.text) || { error: 'The feedback was incomplete. Try again later.' };
   },
 
-  async _call(provider, prompt, key, model) {
-    const { url, options } = provider.buildRequest(prompt, key, model);
+  async _call(provider, prompt, key, model, testing = false) {
+    const issue = this.keyIssue(provider.id, key);
+    if (issue) return { ok: false, error: issue };
+    const { url, options } = provider.buildRequest(prompt, key.trim(), model, testing);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
     try {
-      const res = await fetch(url, Object.assign({ signal: controller.signal }, options));
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      const out = provider.extractText(data);
-      if (!out) throw new Error('empty response');
-      return out;
+      const res = await fetch(url, { ...options, signal: controller.signal, credentials: 'omit', redirect: 'error' });
+      let data;
+      try { data = await res.json(); }
+      catch (err) {
+        if (controller.signal.aborted) throw err;
+        if (res.ok) return { ok: false, error: 'The provider returned an unreadable response. Try again later.' };
+      }
+      if (!res.ok) return { ok: false, error: this._httpIssue(provider, res.status, data) };
+      const text = provider.extractText(data);
+      if (typeof text !== 'string' || !text.trim()) {
+        const blocked = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason === 'SAFETY';
+        return { ok: false, error: blocked ? 'The provider declined this request.' : 'The provider returned no text. Try again later.' };
+      }
+      return { ok: true, text };
+    } catch {
+      return { ok: false, error: controller.signal.aborted ? 'The request timed out. Try again later.'
+        : 'Could not reach the provider. Check your internet connection and browser settings.' };
     } finally {
       clearTimeout(timer);
     }
@@ -154,8 +226,8 @@ const AI = {
     if (first === -1 || last === -1 || last < first) return null;
     let obj;
     try { obj = JSON.parse(s.slice(first, last + 1)); } catch (e) { return null; }
-    if (!obj || typeof obj !== 'object') return null;
-    const verdict = ['good', 'ok', 'off'].indexOf(obj.verdict) !== -1 ? obj.verdict : 'ok';
+    if (!obj || !['good', 'ok', 'off'].includes(obj.verdict) || typeof obj.comment !== 'string') return null;
+    const verdict = obj.verdict;
     return {
       verdict,
       idiomatic: !!obj.idiomatic,
@@ -169,12 +241,7 @@ const AI = {
   async test(providerId, key, model) {
     const provider = this.PROVIDERS[providerId];
     if (!provider) return { ok: false, error: 'Unknown provider.' };
-    if (!key) return { ok: false, error: 'Enter a key first.' };
-    try {
-      await this._call(provider, 'Reply with the single word OK.', key, model || provider.defaultModel);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: (e && e.message) || 'Request failed.' };
-    }
+    const response = await this._call(provider, 'Reply with the single word OK.', key, this.modelFor(provider, model), true);
+    return response.ok ? { ok: true } : response;
   }
 };
