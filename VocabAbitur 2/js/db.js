@@ -47,6 +47,7 @@ const DB = {
     // without it. Keys stay on this device, are sent only to the chosen API,
     // and are never included in a backup.
     aiEnabled: false,
+    aiSaveMistakes: true,
     aiProvider: 'anthropic',   // key in AI.PROVIDERS: 'anthropic' | 'gemini'
     anthropicApiKey: null,
     geminiApiKey: null,

@@ -49,6 +49,7 @@ const Learning = {
     await SessionManager.recordSpecialUse(ids, entry.selfRating || 3, results);
     await SessionManager.recordActivity(results);
     await App.updateStreak();
+    return record.id;
   },
 
   validPlan(plan) {

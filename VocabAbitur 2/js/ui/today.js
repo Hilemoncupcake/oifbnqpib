@@ -485,7 +485,7 @@ const TodayUI = {
 
     // The slot may be gone if the user already rated and moved on.
     const el = document.getElementById('ai-feedback');
-    if (el !== slot) return;
+    if (el !== slot) return NotebookUI.finishSavedReview(slot, text, result?.mistakes);
     if (!result || result.error) {
       el.className = 'ai-feedback unavailable';
       el.textContent = result?.error || 'AI feedback unavailable.';
@@ -503,6 +503,7 @@ const TodayUI = {
       <div class="ai-head"><span class="ai-badge">AI</span><span class="ai-verdict">${label}</span></div>
       ${result.comment ? `<div class="ai-comment">${esc(result.comment)}</div>` : ''}
       ${reg}${better}`;
+    await NotebookUI.showAiCorrection(el, text, result.mistakes);
   },
 
   _bindRating(question, state, text) {
@@ -513,8 +514,10 @@ const TodayUI = {
         const correct = quality >= 3;
 
         // Persist the writing for later revision.
+        const aiSlot = this.container.querySelector('#ai-feedback');
+        const writingId = `w_${Date.now()}_${question.word.id}`;
         await DB.put('writings', {
-          id: `w_${Date.now()}_${question.word.id}`,
+          id: writingId,
           wordId: question.word.id,
           type: question.type,
           topic: question.topic || null,
@@ -522,6 +525,8 @@ const TodayUI = {
           selfRating: quality,
           date: new Date().toISOString()
         });
+
+        if (aiSlot) aiSlot.dataset.writingId = writingId;
 
         // Self-rating drives SM-2 directly (quality 5 / 3 / 1).
         const check = WriteCheck.check(text, question.word);

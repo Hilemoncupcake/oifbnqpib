@@ -32,6 +32,14 @@ const SettingsUI = {
             <h2>${icon('settings')} Appearance</h2>
             ${this._choice('theme', 'Colour scheme', settings.theme || 'system', ['system', 'light', 'dark'])}
           </section>
+          <section class="card detail-card">
+            <h2>${icon('repeat')} App updates</h2>
+            <p>VocabAbitur · Version ${App.VERSION}</p>
+            <div class="detail-actions">
+              <button type="button" class="btn-secondary" id="app-update">Check for updates</button>
+            </div>
+            <p id="app-update-status" role="status"></p>
+          </section>
           ${this._audioSectionHtml(settings)}
           <details class="card detail-card">
             <summary>${icon('calendar')} Daily reminder on iPhone ${icon('chevron-right', 17)}</summary>
@@ -176,6 +184,8 @@ const SettingsUI = {
         <summary>${icon('sparkles')} AI writing feedback ${icon('chevron-right', 17)}</summary>
         <p>With AI on, your provider receives your sentence and task when you tap “Get AI feedback” in Sentence upgrade or submit a writing task at the end of a session. Requests and key tests may incur charges.</p>
         ${this._switch('ai-enabled', 'Use AI feedback', settings.aiEnabled)}
+        ${this._switch('ai-mistakes', 'Save mistakes automatically', settings.aiSaveMistakes)}
+        <p>Check AI corrections in Exam prep → Mistake notebook. Turn this off to add them one at a time.</p>
         <label class="preference-row">Provider
           <select id="setting-ai-provider">
             ${providers.map(p => `<option value="${p.id}" ${p.id === current.id ? 'selected' : ''}>${p.label}</option>`).join('')}
@@ -219,10 +229,38 @@ const SettingsUI = {
       });
     };
     bind('theme', input => App.setTheme(input.value));
+    const update = this.container.querySelector('#app-update');
+    const updateStatus = this.container.querySelector('#app-update-status');
+    update.onclick = async () => {
+      update.disabled = true;
+      this._status(updateStatus, 'Checking for updates…');
+      try {
+        const version = await App.checkForUpdates();
+        if (version === App.VERSION) {
+          this._status(updateStatus, 'You have the latest version.');
+        } else {
+          this._status(updateStatus, `Version ${version} is ready. Save any unfinished work before reloading.`);
+          update.textContent = 'Reload app';
+          update.onclick = () => location.reload();
+        }
+      } catch {
+        this._status(updateStatus, 'Could not check for updates. Check your connection and try again.', true);
+      } finally {
+        update.disabled = false;
+      }
+    };
     this.container.querySelector('#plan-link').onclick = () => ExamUI.open('plan');
     bind('word-count', input => DB.updateSettings({ dailyNewWordCount: Number(input.value) }));
     bind('writing-count', input => DB.updateSettings({ writingTasksPerSession: Number(input.value) }));
     bind('german', input => DB.updateSettings({ showGermanHints: input.checked }));
+    bind('ai-mistakes', async input => {
+      try {
+        AI.applySettings(await DB.updateSettings({ aiSaveMistakes: input.checked }));
+      } catch (error) {
+        input.checked = AI.settings.aiSaveMistakes;
+        throw error;
+      }
+    });
     bind('autospeak', input => DB.updateSettings({ autoSpeak: input.checked }));
     bind('speed', async input => Speech.applySettings(await DB.updateSettings({ speechRate: Number(input.value) })));
     bind('voice', async input => Speech.applySettings(await DB.updateSettings({ speechVoice: input.value || null })));

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocababitur-v21';
+const CACHE_NAME = 'vocababitur-v22';
 const ASSETS = [
   './',
   './index.html',
@@ -53,6 +53,10 @@ const ASSETS = [
   './assets/study.svg',
   './manifest.json'
 ];
+
+self.addEventListener('message', event => {
+  if (event.data === 'app-version') event.ports[0]?.postMessage(Number(CACHE_NAME.split('-v')[1]));
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

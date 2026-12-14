@@ -1,3 +1,24 @@
+.ai-correction {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 15px;
+}
+.ai-rule { white-space: pre-wrap; margin-top: 6px; }
+.ai-notebook-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ai-notebook-action span:empty { display: none; }
+.ai-notebook-action button { min-height: 44px; padding-inline: 0; font-weight: 700; }
 .notebook { color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; }
 .nb-heading, .nb-filters, .nb-actions, .nb-entry header, .nb-entry footer, .nb-term {
   display: flex;

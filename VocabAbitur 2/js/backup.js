@@ -4,7 +4,6 @@
 // and the GitHub token is never included in any payload.
 const Backup = {
   SCHEMA_VERSION: 1,
-  APP_VERSION: 19,
   GIST_FILENAME: 'vocababitur-backup.json',
   MIN_INTERVAL_MS: 60 * 60 * 1000, // debounce auto-backup to at most 1/hour
 
@@ -26,7 +25,7 @@ const Backup = {
     }
     return {
       schemaVersion: this.SCHEMA_VERSION,
-      appVersion: this.APP_VERSION,
+      appVersion: typeof App === 'undefined' ? 22 : App.VERSION,
       exportedAt: new Date().toISOString(),
       customWords: (await DB.getAll('words')).filter(w => w.custom),
       classLists: await ClassLists.all(),

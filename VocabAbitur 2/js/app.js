@@ -1,4 +1,5 @@
 const App = {
+  VERSION: 22,
   views: { today: TodayUI, exam: ExamUI, library: LibraryUI, radar: RadarUI, progress: ProgressUI, settings: SettingsUI },
 
   async init() {
@@ -25,6 +26,47 @@ const App = {
       if (!document.hidden && this.tab === 'today' && !TodayUI._inSession &&
           TodayUI.day !== new Date().toDateString()) TodayUI.render();
     });
+  },
+
+  async checkForUpdates() {
+    if (!navigator.serviceWorker || navigator.onLine === false) throw new Error('Updates unavailable.');
+    let timer, worker, onState, channel;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Update check timed out.')), 20000);
+    });
+    const wait = operation => Promise.race([operation, timeout]);
+    try {
+      const scope = new URL('./', location.href).href;
+      let registration = await wait(navigator.serviceWorker.getRegistration(scope));
+      if (registration?.scope === scope) await wait(registration.update());
+      else registration = await wait(navigator.serviceWorker.register('sw.js'));
+
+      // The update check can finish before the new worker has cached the app.
+      worker = registration.installing || registration.waiting || registration.active;
+      if (!worker) throw new Error('No app worker available.');
+      await wait(new Promise((resolve, reject) => {
+        onState = () => {
+          if (worker.state === 'activated') resolve();
+          if (worker.state === 'redundant') reject(new Error('Update failed.'));
+        };
+        worker.addEventListener('statechange', onState);
+        onState();
+      }));
+
+      // A newer worker may already be active while the open page runs older code.
+      channel = new MessageChannel();
+      return await wait(new Promise((resolve, reject) => {
+        channel.port1.onmessage = ({ data }) => {
+          if (Number.isSafeInteger(data) && data > 0) resolve(data);
+          else reject(new Error('Unknown app version.'));
+        };
+        worker.postMessage('app-version', [channel.port2]);
+      }));
+    } finally {
+      clearTimeout(timer);
+      if (onState) worker.removeEventListener('statechange', onState);
+      channel?.port1.close();
+    }
   },
 
   applyTheme(mode) {

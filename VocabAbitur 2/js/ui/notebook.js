@@ -2,6 +2,125 @@
 const NotebookUI = {
   kinds: ['Grammar', 'Word choice', 'Spelling', 'Punctuation', 'Register', 'Other'],
 
+  // Build one practice sentence from minimal edits. The provider's freer
+  // stylistic rewrite is never used as a correction.
+  _aiCorrection(text, mistakes) {
+    if (typeof text !== 'string' || !text.trim() || !Array.isArray(mistakes)
+        || !mistakes.length || mistakes.length > 3) return null;
+    const edits = [];
+    for (const mistake of mistakes) {
+      const { kind, original, replacement, reason } = mistake || {};
+      if (!['Grammar', 'Word choice', 'Spelling', 'Punctuation'].includes(kind)
+          || ![original, replacement, reason].every(value => typeof value === 'string' && value.trim())
+          || original.length > 160 || replacement.length > 160 || reason.length > 400
+          || this._normalise(original) === this._normalise(replacement)) return null;
+      const start = text.indexOf(original);
+      if (start < 0 || start !== text.lastIndexOf(original)) return null;
+      edits.push({ start, end: start + original.length, kind, original, replacement, reason });
+    }
+    edits.sort((a, b) => a.start - b.start);
+    let correction = '', offset = 0;
+    for (const edit of edits) {
+      if (edit.start < offset) return null;
+      correction += text.slice(offset, edit.start) + edit.replacement;
+      offset = edit.end;
+    }
+    correction += text.slice(offset);
+    if (this._normalise(text) === this._normalise(correction)) return null;
+    const note = edits.map(e => `${e.kind} · “${e.original}” → “${e.replacement}”\n${e.reason}`).join('\n\n');
+    return { text, correction, note, kind: edits[0].kind };
+  },
+
+  // Keep the duplicate check and write atomic, including across open tabs.
+  async _saveAiCorrection(fix, writingId) {
+    const entry = { ...fix, type: 'mistake', source: 'ai', resolved: false,
+      date: new Date().toISOString(), id: Learning.id('mistake') };
+    let added = false;
+    await DB.commit(['writings'], store => {
+      const writings = store('writings');
+      const all = writings.getAll();
+      const key = this._normalise(fix.text);
+      all.onsuccess = () => {
+        if (writingId && !all.result.some(n => n.id === writingId && n.text === fix.text)) return;
+        if (all.result.some(n => n.type === 'mistake' && this._normalise(n.text) === key)) return;
+        writings.add(entry);
+        added = true;
+      };
+    });
+    return added ? entry : null;
+  },
+
+  async finishSavedReview(slot, text, mistakes) {
+    const id = slot.dataset.writingId;
+    if (!id || !AI.isEnabled() || AI.settings.aiSaveMistakes === false) return;
+    const fix = this._aiCorrection(text, mistakes);
+    if (!fix) return;
+    try { await this._saveAiCorrection(fix, id); }
+    catch { console.warn('Could not save an AI correction for a completed task.'); }
+  },
+
+  async _undoAiCorrection(entry) {
+    let removed = false;
+    await DB.commit(['writings'], store => {
+      const writings = store('writings');
+      const find = writings.get(entry.id);
+      find.onsuccess = () => {
+        // A later edit or resolution in the notebook takes precedence.
+        if (!find.result || !Object.keys(entry).every(key => find.result[key] === entry[key])) return;
+        writings.delete(entry.id);
+        removed = true;
+      };
+    });
+    return removed;
+  },
+
+  async showAiCorrection(parent, text, mistakes) {
+    const fix = this._aiCorrection(text, mistakes);
+    if (!fix) return;
+    const panel = document.createElement('div');
+    panel.className = 'ai-correction';
+    panel.innerHTML = `<strong>Language correction</strong><div class="ai-rule"></div>
+      <div class="ai-notebook-action"><span role="status"></span>
+        <button type="button" class="btn-text">Add to notebook</button></div>`;
+    panel.querySelector('.ai-rule').textContent = fix.note;
+    parent.append(panel);
+    const status = panel.querySelector('[role=status]');
+    const button = panel.querySelector('button');
+    let saved = null;
+    const toggle = async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        if (saved) {
+          if (!await this._undoAiCorrection(saved)) {
+            button.remove();
+            status.textContent = 'This entry has changed. Check your Mistake notebook.';
+            return;
+          }
+          saved = null;
+          status.textContent = 'Removed from notebook.';
+          button.textContent = 'Add to notebook';
+        } else {
+          status.textContent = 'Saving correction…';
+          saved = await this._saveAiCorrection(fix);
+          if (!saved) {
+            button.remove();
+            status.textContent = 'This sentence is already in your Mistake notebook.';
+            return;
+          }
+          status.textContent = 'Saved to Mistake notebook';
+          button.textContent = 'Undo';
+        }
+      } catch {
+        status.textContent = saved ? 'Could not undo. Try again.' : 'Could not save. Try again.';
+      } finally {
+        button.disabled = false;
+      }
+    };
+    button.onclick = toggle;
+    if (AI.isEnabled() && AI.settings.aiSaveMistakes !== false) await toggle();
+  },
+
   async render(root) {
     const [progress, words, writings] = await Promise.all([
       DB.getAll('progress'), DB.getAll('words'), DB.getAll('writings')
@@ -45,7 +164,7 @@ const NotebookUI = {
       const ids = visible.filter(e => e.type !== 'mistake').slice(0, 10).map(e => e.word.id);
       const queue = visible.filter(e => e.type === 'mistake' && this._hasCorrection(e));
       const instructions = {
-        Open: 'Quiz mistakes appear here automatically. Two correct answers in a row resolve a word.',
+        Open: 'Two correct quiz answers in a row resolve a word. Review AI corrections before practising them. You can edit or delete any correction.',
         Recurring: 'These open words have tripped you up at least twice. Start with the most frequent ones.',
         Resolved: 'Revisit words you’ve got right twice in a row and corrections you’ve completed.'
       };
@@ -138,7 +257,7 @@ const NotebookUI = {
     const date = typeof entry.date === 'string' && Number.isFinite(Date.parse(entry.date))
       ? new Date(entry.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
     card.innerHTML = `
-      <header><span>${personal ? kind : `Missed ${entry.count}×`}</span>${date}</header>
+      <header><span>${personal ? (entry.source === 'ai' ? 'AI · ' : '') + kind : `Missed ${entry.count}×`}</span>${date}</header>
       ${personal ? '' : `<button class="nb-term" type="button" aria-haspopup="dialog"><strong></strong>${icon('arrow-up-right', 17)}</button>`}
       <p class="nb-before"><small>${personal ? 'Original' : 'Your answer'}</small><span></span></p>
       ${personal ? `<details><summary>Show correction</summary><p class="nb-after"></p><p class="nb-note"></p></details>`

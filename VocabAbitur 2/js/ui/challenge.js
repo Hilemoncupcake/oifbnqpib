@@ -243,8 +243,8 @@ const ChallengeUI = {
     } catch {
       result = null;
     }
-    // Editing, changing tasks or leaving this view invalidates the old review.
-    if (!slot.isConnected) return;
+    // Discard edits and abandoned drafts. A rated attempt can finish in the background.
+    if (!slot.isConnected) return NotebookUI.finishSavedReview(slot, text, result?.mistakes);
     if (!result?.comment?.trim()) {
       slot.innerHTML = `<h2>AI feedback unavailable</h2><p class="upgrade-warning"></p>
         <p>You can still use the offline suggestions and save your sentence.</p>`;
@@ -263,6 +263,7 @@ const ChallengeUI = {
     slot.querySelector('.upgrade-comment').textContent = result.comment;
     if (result.registerFit) slot.querySelector('.upgrade-register').textContent = 'Register · ' + result.registerFit;
     if (result.betterVersion) slot.querySelector('blockquote').textContent = result.betterVersion;
+    await NotebookUI.showAiCorrection(slot, text, result.mistakes);
     return true;
   },
 
@@ -407,7 +408,8 @@ const ChallengeUI = {
             const controls = root.querySelectorAll('button,select,input,textarea');
             controls.forEach(el => { el.disabled = true; });
             try {
-              await Learning.saveWriting({ type: 'challenge', text, topic: title, selfRating: +button.dataset.rating }, ids);
+              const writingId = await Learning.saveWriting({ type: 'challenge', text, topic: title, selfRating: +button.dataset.rating }, ids);
+              review.querySelector('.upgrade-ai').dataset.writingId = writingId;
             } catch {
               save.querySelector('[role=alert]').textContent = 'Could not save your sentence. Please try again.';
               return;
