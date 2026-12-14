@@ -1,0 +1,92 @@
+.notebook { color: var(--text-primary); line-height: 1.5; overflow-wrap: anywhere; }
+.nb-heading, .nb-filters, .nb-actions, .nb-entry header, .nb-entry footer, .nb-term {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nb-heading, .nb-entry header { justify-content: space-between; }
+.nb-heading, .nb-actions { flex-wrap: wrap; }
+.nb-filters { background: var(--bg-tertiary); border-radius: var(--radius-md); padding: 4px; gap: 2px; }
+.nb-filters button {
+  min-height: 42px;
+  padding: 7px 15px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 670;
+}
+.nb-filters span { font-size: 13px; font-variant-numeric: tabular-nums; margin-left: 3px; }
+.nb-filters [aria-pressed=true] { color: var(--accent); background: var(--bg-card); box-shadow: var(--shadow); }
+.notebook .nb-add, .nb-actions .btn-primary { width: auto; padding: 12px 18px; min-height: 46px; }
+.nb-intro, .nb-status { margin-top: 16px; font-size: 15px; color: var(--text-secondary); }
+.nb-status, .nb-form h3 svg { color: var(--green); }
+.nb-actions:not(:empty) { margin-top: 14px; }
+.nb-actions:empty, .nb-status:empty, .nb-error:empty, .nb-note:empty, .nb-feedback:empty { display: none; }
+.nb-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(345px, 100%), 1fr));
+  margin-top: 20px;
+}
+.nb-empty { grid-column: 1/-1; text-align: center; padding: 36px 20px; }
+.nb-empty svg { color: var(--accent); }
+.nb-empty p { max-width: 46ch; margin: 6px auto; color: var(--text-secondary); }
+.nb-empty h3, .nb-form h3 { font-size: 22px; letter-spacing: -.5px; line-height: 1.25; }
+.nb-entry { display: flex; flex-direction: column; min-width: 0; gap: 14px; padding: 20px 20px 10px; }
+.nb-entry header, .nb-entry footer { font-size: 13px; color: var(--text-secondary); font-weight: 550; }
+.nb-entry header span { padding: 4px 10px; color: var(--accent); background: var(--accent-light); border-radius: 20px; font-weight: 700; }
+.nb-term { align-self: flex-start; text-align: left; font-size: 21px; line-height: 1.25; letter-spacing: -.45px; }
+.nb-term svg { flex: none; color: var(--accent); }
+.nb-before, .nb-after, .nb-original, .nb-note { white-space: pre-wrap; }
+.nb-before small, .nb-after small, .nb-form small {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.nb-after { color: var(--green); font-weight: 630; }
+.notebook summary { width: fit-content; color: var(--accent); font-size: 15px; font-weight: 670; cursor: pointer; padding-block: 10px; }
+.nb-note { font-size: 15px; color: var(--text-secondary); margin-top: 8px; }
+.nb-entry footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 6px; justify-content: space-between; flex-wrap: wrap; gap: 2px; }
+.nb-entry footer button { color: var(--accent); font-size: 14px; font-weight: 680; min-height: 44px; padding: 5px 4px; }
+.nb-entry footer .nb-delete, .nb-error { color: var(--red); }
+.nb-more { margin-top: 16px; }
+.nb-form {
+  display: grid;
+  gap: 18px;
+  max-width: 650px;
+  margin-inline: auto;
+  scroll-margin-block: 16px;
+}
+.nb-form label { display: grid; gap: 6px; font-weight: 670; font-size: 15px; }
+.nb-form textarea, .nb-form select, .nb-original {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-secondary);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  font-weight: 450;
+}
+.nb-form textarea { resize: vertical; }
+.nb-form label + p:not(.nb-error) { margin-top: -12px; color: var(--text-secondary); font-size: 14px; }
+.nb-form .nb-feedback { color: var(--yellow); font-weight: 620; }
+.nb-form .nb-actions { margin-top: 0; }
+@media (hover: hover) {
+  .nb-entry button:hover, .notebook summary:hover { text-decoration: underline; }
+}
+@media (max-width: 680px) {
+  .notebook .nb-add, .nb-filters { width: 100%; }
+  .nb-filters button { flex: auto; padding-inline: 5px; font-size: 14px; }
+  .nb-filters span { margin-left: 1px; }
+  .nb-actions .btn-primary { flex: 1 1 auto; font-size: 15px; padding-inline: 12px; }
+  .nb-form { padding: 18px; gap: 14px; }
+  .nb-entry { padding: 16px 16px 8px; }
+  .nb-form .nb-actions button { width: 100%; }
+}
+@media (max-width: 370px) {
+  .nb-filters button { display: grid; justify-items: center; }
+  .nb-entry footer button { padding-inline: 2px; font-size: 13px; }
+}
